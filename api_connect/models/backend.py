@@ -144,8 +144,9 @@ class ApiConnectConfig(models.Model):
     def action_test_connection(self):
         self.ensure_one()
         data = self._client().list_terminals()
-        if not data:
+        if not data and self.api_token:
             return self._notify(_("Conexión correcta, pero no hay terminales para verificar el tenant."), "warning")
+        self._client().verify_tenant()
         return self._notify(_("Conexión correcta. Terminales visibles: %s") % len(data))
 
     def action_register_webhook(self):
@@ -203,6 +204,9 @@ class ApiConnectConfig(models.Model):
 
     def action_recover_events(self):
         self.ensure_one()
+        self._require_manager()
+        self.env.cr.execute("SELECT id FROM api_connect_config WHERE id = %s FOR UPDATE", [self.id])
+        self.invalidate_recordset(["recovery_checkpoint"])
         client = self._client()
         end = datetime.now(timezone.utc)
         start = (self.recovery_checkpoint.replace(tzinfo=timezone.utc) - timedelta(minutes=5)
@@ -210,7 +214,10 @@ class ApiConnectConfig(models.Model):
         # Bounded windows; the next run continues a backlog rather than silently skipping it.
         end = min(end, start + timedelta(hours=24))
         rows = client.events(start.isoformat(), end.isoformat())
-        rows.sort(key=lambda row: row.get("occurred_at", ""))
+        try:
+            rows.sort(key=lambda row: datetime.fromisoformat(row["occurred_at"].replace("Z", "+00:00")))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise UserError(_("Respuesta de eventos inválida; no se avanzó el punto de control.")) from None
         Event = self.env["api.connect.event"].with_company(self.company_id).sudo()
         for row in rows:
             result = Event._process_v2({"tenant_id": self.tenant_uuid, **row}, self)

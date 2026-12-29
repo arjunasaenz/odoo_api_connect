@@ -44,6 +44,11 @@ class ApiConnectTerminalGroup(models.Model):
         ("api_id_uniq", "unique(api_id)", "El grupo ya está sincronizado"),
     ]
 
+    def write(self, vals):
+        if "company_id" in vals and any(r.company_id.id != vals["company_id"] for r in self):
+            raise UserError(_("No se puede cambiar la empresa de un registro de API Connect."))
+        return super().write(vals)
+
     def action_create_in_api(self):
         for group in self:
             client = self.env["api.connect.config"].with_company(group.company_id).get_client()
@@ -267,6 +272,11 @@ class ApiConnectTerminal(models.Model):
             _("Sincronización completada: %s terminales") % len(terminals)
         )
 
+    def write(self, vals):
+        if "company_id" in vals and any(r.company_id.id != vals["company_id"] for r in self):
+            raise UserError(_("No se puede cambiar la empresa de un registro de API Connect."))
+        return super().write(vals)
+
     def action_create_in_api(self):
         for terminal in self:
             client = self.env["api.connect.config"].with_company(terminal.company_id).get_client()
@@ -338,8 +348,13 @@ class ApiConnectTerminal(models.Model):
         command_ids = data.get("command_ids") or [(item.get("command_id") or item.get("id")) for item in data.get("commands", [])
                                                      if isinstance(item, dict) and (item.get("command_id") or item.get("id"))]
         # Store only neutral receipt data; never raw device response or biometric content.
+        if isinstance(response, list):
+            data = {"commands": response, "status": "HISTORY"}
+            command_ids = [row["id"] for row in response if isinstance(row, dict) and row.get("id")]
         summary = {"status": data.get("status"), "command_ids": command_ids,
                    "bulk_id": data.get("bulk_id"), "operation": data.get("operation")}
+        if data.get("error") or str(data.get("status", "")).upper() in ("FAILED", "REJECTED", "PARTIAL", "UNCERTAIN"):
+            status = "failed"
         self.env["api.connect.command.log"].sudo().create({
             "terminal_id": self.id, "sn": self.sn, "action": action_label,
             "status": status, "api_response": json.dumps(summary),

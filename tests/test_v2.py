@@ -83,6 +83,16 @@ class ContractTests(unittest.TestCase):
         self.assertIsNone(op.calls[0].get_header("Authorization"))
         self.assertEqual(op.calls[1].get_header("Authorization"), "Bearer jwt")
 
+    def test_jwt_identity_after_empty_inventory(self):
+        op = FakeOpener((200, {"access_token": "jwt"}),
+                        (200, {"items": [], "total": 0, "offset": 0, "limit": 100}),
+                        (200, {"tenant_id": TENANT}))
+        client = v2.V2Client("https://api-connect.cloud", username="demo", password="test-only",
+                             opener=op, tenant_id=TENANT)
+        self.assertEqual(client.list_terminals(), [])
+        client.verify_tenant()
+        self.assertTrue(op.calls[-1].full_url.endswith("/auth/me"))
+
     def test_invalid_envelope(self):
         client, _ = self.client((200, {"items": [], "total": 2, "offset": 0, "limit": 100}))
         with self.assertRaises(v2.ApiError):

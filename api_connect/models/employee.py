@@ -62,6 +62,7 @@ class HrEmployee(models.Model):
 
     def _apiconnect_client(self):
         self.env["api.connect.config"]._require_manager()
+        self.check_access("read")
         companies = self.mapped("company_id")
         if len(companies) != 1:
             raise UserError(_("Seleccione empleados de una única empresa."))
@@ -104,6 +105,8 @@ class HrEmployee(models.Model):
     def _apiconnect_run(self, label, action):
         client = self._apiconnect_client()
         failures = []
+        if not self.mapped("apiconnect_terminal_ids"):
+            raise UserError(_("Seleccione empleados con terminales asignadas."))
         for employee in self:
             for terminal in employee.apiconnect_terminal_ids:
                 try:
@@ -169,6 +172,8 @@ class HrEmployee(models.Model):
         self._apiconnect_ensure_pin()
 
         def action(client, employee, terminal):
+            if terminal.brand == "ZK" and (terminal.device_type or "").upper() != "ATT":
+                raise UserError(_("El borrado en ZKTeco ACC o tipo desconocido requiere confirmar las tarjetas a conservar en API Connect."))
             if not employee.barcode:
                 raise UserError(
                     _("El empleado %s no tiene número de tarjeta (badge) en su ficha; "

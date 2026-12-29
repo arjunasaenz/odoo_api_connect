@@ -43,6 +43,7 @@ class V2Client:
     def __init__(self, base_url, api_token="", username="", password="", opener=None, tenant_id=None):
         self.base_url = origin(base_url)
         self._token = api_token
+        self._uses_pat = bool(api_token)
         self._username = username
         self._password = password
         self._opener = opener or build_opener(NoRedirect())
@@ -114,7 +115,7 @@ class V2Client:
             return
         if not self.tenant_id:
             raise ApiError("Tenant no configurado.")
-        if self._username and self._password and not self._token:
+        if not self._uses_pat and self._username and self._password:
             actor = self._request("GET", "/auth/me")
             if actor.get("tenant_id") != self.tenant_id:
                 raise ApiError("Las credenciales pertenecen a otro tenant.")
@@ -129,7 +130,7 @@ class V2Client:
         values = list(self.pages("/terminals"))
         if self.tenant_id and any(item.get("tenant_id") != self.tenant_id for item in values):
             raise ApiError("Las credenciales pertenecen a otro tenant.")
-        if self.tenant_id and values:
+        if self.tenant_id and values and self._uses_pat:
             self._tenant_verified = True
         for item in values:
             self._terminal_ids[item["sn"]] = uuid_segment(item["id"])

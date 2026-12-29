@@ -49,3 +49,23 @@ class TestV2Attendance(TransactionCase):
         attendance = self.env["hr.attendance"].search([("employee_id", "=", self.employee.id)])
         self.assertEqual(len(attendance), 1)
         self.assertFalse(attendance.check_out)
+
+    def test_invalid_pin_and_out_of_order_do_not_create_attendance(self):
+        invalid = self.punch("2026-12-01T08:00:00Z", pin="INVALID")
+        self.assertEqual(self.Event._process_v2(invalid, self.cfg)["status"], 400)
+        self.Event._process_v2(self.punch("2026-12-01T10:00:00Z"), self.cfg)
+        result = self.Event._process_v2(self.punch("2026-12-01T08:00:00Z"), self.cfg)
+        self.assertEqual(result["result"], "stale")
+        self.assertEqual(self.env["hr.attendance"].search_count([("employee_id", "=", self.employee.id)]), 1)
+
+    def test_terminal_company_conflict(self):
+        from odoo.exceptions import UserError
+        other = self.env["res.company"].create({"name": "Other Tenant"})
+        with self.assertRaises(UserError):
+            self.terminal.write({"company_id": other.id})
+
+    def test_terminal_assignment_is_required(self):
+        self.employee.apiconnect_terminal_ids = [(5, 0, 0)]
+        result = self.Event._process_v2(self.punch("2026-12-01T08:00:00Z"), self.cfg)
+        self.assertEqual(result["result"], "no_employee")
+        self.assertFalse(self.env["hr.attendance"].search([("employee_id", "=", self.employee.id)]))

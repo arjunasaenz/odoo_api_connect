@@ -61,8 +61,10 @@ renovación independiente, definición/grupo legado de acceso y salud interna Re
 La autorización individual y masiva usa el formulario de empleados basado en
 horario y puertas V2, sin recrear usuarios; no se traducen números de grupo V1
 automáticamente. El registro de usuario por sí solo no concede puertas explícitas;
-los controladores que requieren puertas al registrar necesitan una operación de
-alta compatible antes de conceder acceso.
+los controladores que requieren puertas al registrar deben usar la opción de
+alta con puertas explícitas del mismo formulario. El borrado de tarjeta en ZKTeco
+ACC o tipo desconocido se bloquea desde Odoo porque requiere confirmar cuáles
+tarjetas conservar en API Connect.
 No hay reintento manual de entrega expuesto en el contrato público revisado:
 usar recuperación por eventos, sin fabricar payloads.
 

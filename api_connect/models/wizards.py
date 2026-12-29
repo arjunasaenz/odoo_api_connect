@@ -301,7 +301,8 @@ class ApiConnectEmployeeAccessGroupWizard(models.TransientModel):
     employee_ids = fields.Many2many("hr.employee", string="Empleados", required=True)
     terminal_id = fields.Many2one("api.connect.terminal", string="Terminal", required=True)
     schedule_id = fields.Integer(string="Horario de acceso", default=1, required=True)
-    door_ids = fields.Many2many("api.connect.terminal.door", string="Puertas", required=True)
+    door_ids = fields.Many2many("api.connect.terminal.door", relation="apiconnect_employee_access_door_rel", string="Puertas", required=True)
+    operation = fields.Selection([("authorize", "Autorizar usuario existente"), ("register", "Registrar usuario con acceso explícito")], default="authorize", required=True)
 
     def action_apply(self):
         self.ensure_one()
@@ -316,7 +317,17 @@ class ApiConnectEmployeeAccessGroupWizard(models.TransientModel):
                     e.company_id != terminal.company_id for e in employees)):
             raise UserError(_("Seleccione puertas válidas y empleados asignados a la misma terminal."))
         client = employees._apiconnect_client()
-        if len(employees) == 1:
+        if self.operation == "register":
+            if any(e.apiconnect_expiration for e in employees):
+                raise UserError(_("El alta con puertas no admite la expiración de terminales ATT; defina la vigencia en API Connect."))
+            payloads = [dict(e._apiconnect_payload(), access_schedule_number=self.schedule_id,
+                             access_door_number=doors) for e in employees]
+            if len(payloads) > 3000:
+                raise UserError(_("Seleccione un máximo de 3000 empleados."))
+            result = (client.create_customer(terminal.sn, payloads[0]) if len(payloads) == 1
+                      else client.bulk_create_customers(terminal.sn, payloads))
+            terminal._log_command(_("Registrar usuario con acceso"), client, "ok", result)
+        elif len(employees) == 1:
             result = client.authorize_access(terminal.sn, employees.apiconnect_pin,
                                              self.schedule_id, doors)
             terminal._log_command(_("Autorizar acceso"), client, "ok", result)
