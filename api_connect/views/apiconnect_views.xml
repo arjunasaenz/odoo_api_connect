@@ -6,11 +6,11 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_test_connection" type="object" string="Probar conexión" class="btn-primary" icon="fa-plug"/>
-                    <button name="action_sync_terminals" type="object" string="Sincronizar terminales" icon="fa-refresh"/>
-                    <button name="action_register_webhook" type="object" string="Registrar webhook en API Connect" class="btn-secondary" icon="fa-bell"/>
-                    <button name="action_rotate_webhook_secret" type="object" string="Rotar secret del webhook" icon="fa-key"/>
-                    <button name="action_check_redis" type="object" string="Salud Redis" icon="fa-heartbeat"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_test_connection" type="object" string="Probar conexión" class="btn-primary" icon="fa-plug"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_sync_terminals" type="object" string="Sincronizar terminales" icon="fa-refresh"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_register_webhook" type="object" string="Registrar webhook en API Connect" class="btn-secondary" icon="fa-bell"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_rotate_webhook_secret" type="object" string="Rotar secret del webhook" icon="fa-key"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_recover_events" type="object" string="Recuperar eventos" icon="fa-refresh"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -18,18 +18,24 @@
                     </div>
                     <group>
                         <group name="apiconnect_creds" string="Conexión">
-                            <field name="base_url" placeholder="https://api-connect.rentipsolution.com"/>
+                            <field name="base_url" placeholder="https://api-connect.cloud"/>
+                            <field name="company_id" readonly="1"/>
+                            <field name="tenant_uuid"/>
+                            <field name="api_token" password="True"/>
                             <field name="username"/>
                             <field name="password" password="True"/>
                         </group>
                         <group name="apiconnect_webhook" string="Webhook">
                             <field name="webhook_url_display" readonly="1"/>
-                            <field name="webhook_secret" readonly="1"/>
+                            <field name="webhook_id"/>
+                            <field name="webhook_secret" readonly="1" password="True"/>
                         </group>
                     </group>
                     <group string="Marcaciones">
                         <field name="punch_window_minutes"/>
                         <field name="pairing_global"/>
+                        <field name="recovery_enabled"/>
+                        <field name="recovery_checkpoint"/>
                     </group>
                 </sheet>
             </form>
@@ -49,8 +55,8 @@
         <field name="arch" type="xml">
             <list editable="bottom">
                 <header>
-                    <button name="action_sync_from_api" type="object" string="Sincronizar desde API Connect" class="btn-primary"/>
-                    <button name="action_create_in_api" type="object" string="Crear seleccionadas en API Connect"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_sync_from_api" type="object" string="Sincronizar desde API Connect" class="btn-primary"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_create_in_api" type="object" string="Crear seleccionadas en API Connect"/>
                 </header>
                 <field name="name"/>
                 <field name="sn"/>
@@ -58,9 +64,10 @@
                 <field name="model"/>
                 <field name="group_id" widget="many2one" options="{'no_create': True}"/>
                 <field name="tz"/>
+                <field name="attendance_mode"/>
                 <field name="online" widget="boolean" decoration-success="online" decoration-muted="not online"/>
                 <field name="last_sync"/>
-                <field name="expire_day"/>
+                <field name="company_id"/>
                 <field name="api_id" optional="hide"/>
             </list>
         </field>
@@ -72,18 +79,14 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_create_in_api" type="object" string="Crear en API Connect" class="btn-primary" icon="fa-cloud-upload" invisible="api_id"/>
-                    <button name="action_update_in_api" type="object" string="Actualizar en API" class="btn-primary" icon="fa-save" invisible="not api_id"/>
-                    <button name="action_refresh_parameters" type="object" string="Refrescar parámetros" icon="fa-cogs" invisible="not api_id"/>
-                    <button name="action_unlock_quick" type="object" string="Desbloquear (5 s)" icon="fa-unlock-alt" invisible="not api_id"/>
-                    <button name="action_cmd_sync_time" type="object" string="Sincronizar hora" icon="fa-clock-o" invisible="not api_id"/>
-                    <button name="%(action_api_connect_message_wizard)d" type="action" string="Enviar mensaje" icon="fa-comment-o" invisible="not api_id"/>
-                    <button name="%(action_api_connect_wiegand_wizard)d" type="action" string="Wiegand" icon="fa-id-card" invisible="not api_id"/>
-                    <button name="action_restore_factory" type="object" string="Restaurar fábrica" icon="fa-warning" confirm="Esto enviará el comando de restauración de fábrica a la terminal. ¿Continuar?" groups="api_connect.group_apiconnect_manager" invisible="not api_id"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_create_in_api" type="object" string="Crear en API Connect" class="btn-primary" icon="fa-cloud-upload" invisible="api_id"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_update_in_api" type="object" string="Actualizar en API" class="btn-primary" icon="fa-save" invisible="not api_id"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_refresh_parameters" type="object" string="Refrescar parámetros" icon="fa-cogs" invisible="not api_id"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_unlock_quick" type="object" string="Desbloquear (5 s)" icon="fa-unlock-alt" invisible="not api_id"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_cmd_sync_time" type="object" string="Sincronizar hora" icon="fa-clock-o" invisible="not api_id"/>
                     <button name="action_cmd_reboot" type="object" string="Reiniciar" icon="fa-power-off" confirm="¿Enviar REBOOT a la terminal?" groups="api_connect.group_apiconnect_manager" invisible="not api_id"/>
                     <button name="action_cmd_clear_log" type="object" string="Borrar logs" icon="fa-eraser" confirm="¿Borrar los registros de marcaciones del dispositivo?" groups="api_connect.group_apiconnect_manager" invisible="not api_id"/>
                     <button name="action_cmd_clear_data" type="object" string="Borrar TODOS los datos" icon="fa-trash" confirm="BORRARÁ usuarios, rostros, tarjetas y marcaciones del dispositivo. ¿Seguro?" groups="api_connect.group_apiconnect_manager" invisible="not api_id"/>
-                    <button name="action_hk_reset_access" type="object" string="Reset acceso (HK)" icon="fa-undo" confirm="Restablecerá los ajustes de acceso del panel Hikvision. ¿Continuar?" groups="api_connect.group_apiconnect_manager" invisible="not api_id or brand != 'HK'"/>
                     <button name="action_hk_factory_settings" type="object" string="Fábrica puertas (HK)" icon="fa-exclamation-triangle" confirm="Ajustes de fábrica por puerta del panel Hikvision. ¿Continuar?" groups="api_connect.group_apiconnect_manager" invisible="not api_id or brand != 'HK'"/>
                 </header>
                 <sheet>
@@ -97,6 +100,7 @@
                             <field name="group_id" readonly="1"/>
                             <field name="api_group_id" readonly="1" groups="api_connect.group_apiconnect_manager"/>
                             <field name="tz"/>
+                <field name="attendance_mode"/>
                         </group>
                         <group name="terminal_hk" string="Hikvision" invisible="brand != 'HK'">
                             <field name="device_id" readonly="not api_id"/>
@@ -106,8 +110,8 @@
                             <field name="api_id" readonly="1"/>
                             <field name="online" readonly="1"/>
                             <field name="last_sync" readonly="1"/>
-                            <field name="auto_renew" readonly="1"/>
-                            <field name="expire_day" readonly="1"/>
+                            <field name="connectivity_status"/>
+                            <field name="company_id"/>
                         </group>
                         <group name="terminal_capacity" string="Capacidades del equipo">
                             <field name="device_type" readonly="1"/>
@@ -115,6 +119,7 @@
                             <field name="door_count" readonly="1"/>
                             <field name="reader_count" readonly="1"/>
                             <field name="params_synced_at" readonly="1"/>
+                            <field name="capabilities_json"/>
                         </group>
                     </group>
                     <notebook>
@@ -124,30 +129,29 @@
                                     <field name="door_number"/>
                                     <field name="name"/>
                                     <field name="open_time"/>
-                                    <button name="action_open_door" type="object" string="Abrir" icon="fa-unlock-alt" class="btn-secondary"/>
+                                    <button groups="api_connect.group_apiconnect_manager" name="action_open_door" type="object" string="Abrir" icon="fa-unlock-alt" class="btn-secondary"/>
                                     <button name="action_open_door_settings" type="object" string="Configurar" icon="fa-cogs" class="btn-secondary" groups="api_connect.group_apiconnect_manager"/>
                                 </list>
                             </field>
                         </page>
                         <page string="Comandos" name="page_commands">
                             <div class="d-flex gap-2 mb-2">
-                                <button name="action_fetch_responses" type="object" string="Consultar respuestas del dispositivo (hoy)" icon="fa-inbox"/>
-                                <button name="action_cmd_reload_options" type="object" string="Reload options" icon="fa-download"/>
-                                <button name="action_cmd_check" type="object" string="Check" icon="fa-check"/>
-                                <button name="%(action_api_connect_publicity_wizard)d" type="action" string="Publicidad" icon="fa-picture-o"/>
+                                <button groups="api_connect.group_apiconnect_manager" name="action_fetch_responses" type="object" string="Consultar historial de comandos" icon="fa-inbox"/>
                             </div>
                             <field name="command_ids" readonly="1">
                                 <list>
                                     <field name="sent_at"/>
                                     <field name="action"/>
                                     <field name="status" decoration-success="status == 'ok'" decoration-danger="status == 'failed'"/>
+                                    <field name="remote_status"/>
+                                    <field name="bulk_uuid"/>
                                     <field name="api_response"/>
+                                    <button name="action_refresh_tracking" type="object" string="Consultar estado" groups="api_connect.group_apiconnect_manager"/>
                                 </list>
                             </field>
                         </page>
                         <page string="Horarios de acceso" name="page_schedules">
                             <div class="d-flex gap-2 mb-2">
-                                <button name="%(action_api_connect_access_group_wizard)d" type="action" string="Grupo de acceso (ZK)" icon="fa-users" groups="api_connect.group_apiconnect_manager"/>
                                 <button name="%(action_api_connect_visitor_wizard)d" type="action" string="Registrar visitante" icon="fa-user-secret" groups="api_connect.group_apiconnect_manager"/>
                             </div>
                             <field name="access_schedule_ids">
@@ -239,8 +243,8 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_create_in_api" type="object" string="Crear en API Connect" class="btn-primary" icon="fa-cloud-upload" invisible="api_id"/>
-                    <button name="action_update_in_api" type="object" string="Actualizar en API" icon="fa-save" invisible="not api_id"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_create_in_api" type="object" string="Crear en API Connect" class="btn-primary" icon="fa-cloud-upload" invisible="api_id"/>
+                    <button groups="api_connect.group_apiconnect_manager" name="action_update_in_api" type="object" string="Actualizar en API" icon="fa-save" invisible="not api_id"/>
                     <button name="action_delete_from_api" type="object" string="Eliminar (también en API)" icon="fa-trash" confirm="Se eliminará el grupo en API Connect y las terminales quedarán sin grupo. ¿Continuar?" groups="api_connect.group_apiconnect_manager" invisible="not api_id"/>
                 </header>
                 <sheet>
@@ -282,7 +286,6 @@
             <list>
                 <header>
                     <button name="action_sync_retries" type="object" string="Sincronizar desde API Connect" class="btn-primary" groups="api_connect.group_apiconnect_manager"/>
-                    <button name="action_reprocess" type="object" string="Reprocesar seleccionadas" groups="api_connect.group_apiconnect_manager" confirm="¿Reprocesar los webhooks seleccionados en Odoo? Son idempotentes (sin duplicados)."/>
                 </header>
                 <field name="event_time"/>
                 <field name="estado" decoration-warning="estado == 'vivo'" decoration-muted="estado == 'muerto'" decoration-success="estado == 'reprocesado'"/>
@@ -304,7 +307,6 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_reprocess" type="object" string="Reprocesar en Odoo" class="btn-primary" groups="api_connect.group_apiconnect_manager"/>
                 </header>
                 <sheet>
                     <group>

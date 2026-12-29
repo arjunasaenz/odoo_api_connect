@@ -8,9 +8,9 @@ Gestión desde Odoo de terminales de control de acceso conectados a API Connect:
 - Recepción de marcaciones por webhook en hr.attendance (idempotente)
 """,
     "author": "RentIP Solution",
-    "website": "https://api-connect.rentipsolution.com",
+    "website": "https://api-connect.cloud",
     "category": "Human Resources/Connectors",
-    "version": "18.0.4.4.0",
+    "version": "18.0.5.0.0",
     "license": "LGPL-3",
     "depends": ["hr", "hr_attendance"],
     "data": [

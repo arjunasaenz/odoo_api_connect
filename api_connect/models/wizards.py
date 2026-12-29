@@ -179,10 +179,10 @@ class ApiConnectFingerprintWizard(models.TransientModel):
 
     employee_id = fields.Many2one("hr.employee", string="Empleado", required=True)
     fp_id = fields.Integer(
-        string="ID de huella (1-10)",
+        string="Índice de huella (0-9)",
         default=1,
         required=True,
-        help="Cada usuario admite hasta 10 huellas (IDs 1-10)",
+        help="Cada usuario admite hasta 10 huellas (índices 0-9)",
     )
     template_file = fields.Binary(
         string="Plantilla de huella (archivo)",
@@ -193,9 +193,9 @@ class ApiConnectFingerprintWizard(models.TransientModel):
     def action_register(self):
         self.ensure_one()
         employee = self.employee_id
-        if not (1 <= self.fp_id <= 10):
-            raise UserError(_("El ID de huella debe estar entre 1 y 10"))
-        template = base64.b64decode(self.template_file)
+        if not (0 <= self.fp_id <= 9):
+            raise UserError(_("El índice de huella debe estar entre 0 y 9"))
+        template = self.template_file.decode("ascii") if isinstance(self.template_file, bytes) else self.template_file
         client = employee._apiconnect_client()
         failures = []
         for terminal in employee.apiconnect_terminal_ids:
@@ -204,7 +204,7 @@ class ApiConnectFingerprintWizard(models.TransientModel):
                     terminal.sn,
                     employee.apiconnect_pin,
                     self.fp_id,
-                    template.decode("latin-1"),
+                    template,
                 )
             except UserError as exc:
                 failures.append("%s: %s" % (terminal.sn, exc))
@@ -385,6 +385,8 @@ class ApiConnectVisitorWizard(models.TransientModel):
 
     def action_register(self):
         self.ensure_one()
+        if self.access_group_number != 1:
+            raise UserError(_("V2 no admite este grupo de acceso en el registro de visitante."))
         doors_list = None
         if self.doors:
             try:

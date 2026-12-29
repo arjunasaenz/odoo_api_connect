@@ -22,3 +22,4 @@ access_wizard_access_group,api.connect.access.group.wizard,model_api_connect_acc
 access_wizard_visitor,api.connect.visitor.wizard,model_api_connect_visitor_wizard,api_connect.group_apiconnect_manager,1,1,1,1
 access_webhookretry_user,api.connect.webhook.retry user,model_api_connect_webhook_retry,api_connect.group_apiconnect_user,1,0,0,0
 access_webhookretry_manager,api.connect.webhook.retry manager,model_api_connect_webhook_retry,api_connect.group_apiconnect_manager,1,1,1,1
+access_wizard_fingerprint,api.connect.fingerprint.wizard,model_api_connect_fingerprint_wizard,api_connect.group_apiconnect_manager,1,1,1,1

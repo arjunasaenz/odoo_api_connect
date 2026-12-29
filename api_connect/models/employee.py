@@ -1,7 +1,10 @@
 import logging
+import hashlib
+import hmac
+import time
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tools.translate import _
 
 _logger = logging.getLogger(__name__)
@@ -38,19 +41,32 @@ class HrEmployee(models.Model):
     apiconnect_terminal_ids = fields.Many2many(
         "api.connect.terminal",
         relation="apiconnect_employee_terminal_rel",
+        check_company=True,
         string="Terminales API Connect",
     )
 
     _sql_constraints = [
         (
             "apiconnect_pin_uniq",
-            "unique(apiconnect_pin)",
+            "unique(company_id, apiconnect_pin)",
             "El PIN de API Connect ya est? asignado a otro empleado",
         ),
     ]
 
+    @api.constrains("apiconnect_terminal_ids", "company_id")
+    def _check_apiconnect_terminal_company(self):
+        for employee in self:
+            if any(t.company_id != employee.company_id for t in employee.apiconnect_terminal_ids):
+                raise ValidationError(_("Las terminales deben pertenecer a la misma empresa del empleado."))
+
     def _apiconnect_client(self):
-        return self.env["api.connect.config"].get_client()
+        self.env["api.connect.config"]._require_manager()
+        companies = self.mapped("company_id")
+        if len(companies) != 1:
+            raise UserError(_("Seleccione empleados de una única empresa."))
+        if any(t.company_id != companies for t in self.mapped("apiconnect_terminal_ids")):
+            raise UserError(_("Existen terminales de otra empresa asignadas."))
+        return self.env["api.connect.config"].with_company(companies).get_client()
 
     def _apiconnect_ensure_pin(self):
         missing = self.filtered(lambda e: not e.apiconnect_pin)
@@ -76,12 +92,14 @@ class HrEmployee(models.Model):
 
     def _apiconnect_photo_url(self):
         self.ensure_one()
-        config = self.env["api.connect.config"].sudo().get_singleton()
-        return "%s/api_connect/employee_photo/%s/%s" % (
-            self.env["api.connect.config"]._webhook_base_url(),
-            config.webhook_secret,
-            self.id,
-        )
+        config = self.env["api.connect.config"].with_company(self.company_id).get_singleton()
+        if not config.photo_secret or not config._webhook_base_url().startswith("https://"):
+            raise UserError(_("Configure una URL HTTPS pública y la clave de fotos."))
+        expires = int(time.time()) + 600
+        material = ("%s:%s:%s" % (config.id, self.id, expires)).encode()
+        signature = hmac.new(config.photo_secret.encode(), material, hashlib.sha256).hexdigest()
+        return "%s/api_connect/v2/photo/%s/%s/%s/%s" % (
+            config._webhook_base_url(), config.id, self.id, expires, signature)
 
     def _apiconnect_run(self, label, action):
         client = self._apiconnect_client()
@@ -89,22 +107,21 @@ class HrEmployee(models.Model):
         for employee in self:
             for terminal in employee.apiconnect_terminal_ids:
                 try:
-                    action(client, employee, terminal)
+                    result = action(client, employee, terminal)
+                    terminal._log_command(label, client, "ok", result or {})
                 except UserError as exc:
                     failures.append("%s ? %s: %s" % (employee.name, terminal.sn, exc))
         if failures:
-            raise UserError(
-                _("%s completado con errores:\n%s") % (label, "\n".join(failures))
-            )
+            return self.env["api.connect.config"]._notify(_("%s: errores o resultado incierto: %s") % (label, " | ".join(failures)), "warning")
         return self.env["api.connect.config"]._notify(
-            _("%s completado sin errores") % label
+            _("%s solicitado; verifique la ejecución del dispositivo") % label
         )
 
     def action_register_in_terminals(self):
         self._apiconnect_ensure_pin()
 
         def action(client, employee, terminal):
-            client.create_customer(terminal.sn, employee._apiconnect_payload())
+            return client.create_customer(terminal.sn, employee._apiconnect_payload())
 
         return self._apiconnect_run(_("Registro de empleados"), action)
 
@@ -112,7 +129,9 @@ class HrEmployee(models.Model):
         self._apiconnect_ensure_pin()
 
         def action(client, employee, terminal):
-            client.update_customer(terminal.sn, employee._apiconnect_payload())
+            payload = employee._apiconnect_payload()
+            payload.pop("expiration_date", None)
+            return client.update_customer(terminal.sn, payload)
 
         return self._apiconnect_run(_("Actualización de empleados"), action)
 
@@ -126,7 +145,7 @@ class HrEmployee(models.Model):
             )
 
         def action(client, employee, terminal):
-            client.renew_expiration(
+            return client.renew_expiration(
                 terminal.sn,
                 employee.apiconnect_pin,
                 employee.apiconnect_expiration.isoformat(),
@@ -142,7 +161,7 @@ class HrEmployee(models.Model):
                 raise UserError(
                     _("El empleado %s no tiene número de tarjeta (badge)") % employee.name
                 )
-            client.add_card(terminal.sn, employee.apiconnect_pin, employee.barcode)
+            return client.add_card(terminal.sn, employee.apiconnect_pin, employee.barcode)
 
         return self._apiconnect_run(_("Registro de tarjetas"), action)
 
@@ -156,7 +175,7 @@ class HrEmployee(models.Model):
                       "la API exige el número de tarjeta para borrarla. Registra el "
                       "badge y repite la acción.") % employee.name
                 )
-            client.delete_card(terminal.sn, employee.apiconnect_pin, employee.barcode)
+            return client.delete_card(terminal.sn, employee.apiconnect_pin, employee.barcode)
 
         return self._apiconnect_run(_("Borrado de tarjetas"), action)
 
@@ -168,7 +187,7 @@ class HrEmployee(models.Model):
                 raise UserError(
                     _("El empleado %s no tiene foto en su ficha") % employee.name
                 )
-            client.add_biophoto(
+            return client.add_biophoto(
                 terminal.sn,
                 employee.apiconnect_pin,
                 employee._apiconnect_photo_url(),
@@ -180,7 +199,7 @@ class HrEmployee(models.Model):
         self._apiconnect_ensure_pin()
 
         def action(client, employee, terminal):
-            client.delete_biophoto(terminal.sn, employee.apiconnect_pin)
+            return client.delete_biophoto(terminal.sn, employee.apiconnect_pin)
 
         return self._apiconnect_run(_("Borrado de rostros"), action)
 
@@ -192,7 +211,7 @@ class HrEmployee(models.Model):
                 raise UserError(
                     _("El empleado %s no tiene foto en su ficha") % employee.name
                 )
-            client.add_photo(
+            return client.add_photo(
                 terminal.sn,
                 employee.apiconnect_pin,
                 employee.image_1920,
@@ -257,7 +276,7 @@ class HrEmployee(models.Model):
         self._apiconnect_ensure_pin()
 
         def action(client, employee, terminal):
-            client.delete_customer(terminal.sn, employee.apiconnect_pin)
+            return client.delete_customer(terminal.sn, employee.apiconnect_pin)
 
         return self._apiconnect_run(_("Baja de empleados"), action)
 
@@ -279,7 +298,8 @@ class HrEmployee(models.Model):
                 chunk = customers[i:i + BULK_CHUNK]
                 try:
                     result = client.bulk_create_customers(terminal.sn, chunk)
-                    summaries.append("%s: %s" % (terminal.sn, result.get("message", "")))
+                    terminal._log_command(_("Alta masiva"), client, "ok", result)
+                    summaries.append("%s: %s" % (terminal.sn, result.get("bulk_id", "")))
                 except UserError as exc:
                     summaries.append("%s: %s" % (terminal.sn, exc))
         return self.env["api.connect.config"]._notify(
@@ -296,8 +316,10 @@ class HrEmployee(models.Model):
         summaries = []
         for terminal, pins in by_terminal.items():
             try:
-                result = client.bulk_delete_customers(terminal.sn, pins)
-                summaries.append("%s: %s" % (terminal.sn, result.get("message", "")))
+                for pin in pins:
+                    result = client.delete_customer(terminal.sn, pin)
+                    terminal._log_command(_("Baja de empleado"), client, "ok", result)
+                summaries.append("%s: solicitudes enviadas" % terminal.sn)
             except UserError as exc:
                 summaries.append("%s: %s" % (terminal.sn, exc))
         return self.env["api.connect.config"]._notify(

@@ -30,6 +30,7 @@ class ApiConnectAccessSchedule(models.Model):
     terminal_id = fields.Many2one(
         "api.connect.terminal", string="Terminal", required=True, ondelete="cascade"
     )
+    company_id = fields.Many2one(related="terminal_id.company_id", store=True, index=True)
     schedule_number = fields.Integer(
         string="Número de horario",
         required=True,
@@ -100,77 +101,44 @@ class ApiConnectAccessSchedule(models.Model):
                 res["terminal_id"] = terminal.id
         return res
 
-    def _payload(self, brand):
+    def _payload(self, brand=None):
         self.ensure_one()
-        if brand == "HK":
-            payload = {"access_schedule_number": self.schedule_number}
-            for day_code, _label in DAYS:
-                for period in (1, 2, 3):
-                    start = getattr(self, "%s_start%s" % (day_code, period))
-                    end = getattr(self, "%s_end%s" % (day_code, period))
-                    payload["%s_start_%s" % (day_code, period)] = _hhmm(start)
-                    payload["%s_end_%s" % (day_code, period)] = _hhmm(end)
-            return payload
-        payload = {"access_time_id": self.schedule_number}
+        weekdays = {"sun":"Sunday", "mon":"Monday", "tue":"Tuesday", "wed":"Wednesday",
+                    "thu":"Thursday", "fri":"Friday", "sat":"Saturday"}
+        windows = {}
         for day_code, _label in DAYS:
+            windows[weekdays[day_code]] = []
             for period in (1, 2, 3):
                 start = getattr(self, "%s_start%s" % (day_code, period))
                 end = getattr(self, "%s_end%s" % (day_code, period))
-                if period == 1:
-                    payload["%s_start" % day_code] = start or "00:00"
-                    payload["%s_end" % day_code] = end or "00:00"
-                elif start or end:
-                    payload["%s_start_%s" % (day_code, period)] = start or "00:00"
-                    payload["%s_end_%s" % (day_code, period)] = end or "00:00"
-        return payload
+                if not start and not end:
+                    continue
+                if not start or not end:
+                    raise UserError(_("Cada periodo necesita inicio y fin."))
+                windows[weekdays[day_code]].append({"id": period, "start": _hhmm(start), "end": _hhmm(end)})
+        return {"schedule_id": self.schedule_number, "day_windows": windows}
 
     def action_set_schedule(self):
-        client = self.env["api.connect.config"].get_client()
         for schedule in self:
             terminal = schedule.terminal_id
             if not terminal.api_id:
-                raise UserError(
-                    _("Registre o sincronice la terminal %s primero") % terminal.sn
-                )
-            payload = schedule._payload(terminal.brand)
-            if terminal.brand == "HK":
-                method = "hk_set_access_time"
-                update = schedule.synced_once
-                schedule._send_schedule_call(
-                    client, method, payload, update,
-                    _("Horario %s (HK)") % schedule.schedule_number,
-                )
-            else:
-                schedule._send_schedule_call(
-                    client, "zk_set_access_time", payload, False,
-                    _("Horario %s (ZK)") % schedule.schedule_number,
-                )
+                raise UserError(_("Sincronice la terminal primero."))
+            terminal._call_api_logged(_("Horario de acceso"),
+                lambda c: c.set_schedule(terminal.sn, schedule._payload(), schedule.synced_once))
             schedule.write({"synced_once": True, "synced_at": fields.Datetime.now()})
-        return self.env["api.connect.config"]._notify(_("Horarios enviados al dispositivo"))
-
-    def _send_schedule_call(self, client, method, payload, update, label):
-        self.ensure_one()
-        terminal = self.terminal_id
-        terminal._call_api_logged(
-            label,
-            lambda c: getattr(c, method)(terminal.sn, payload, update=update),
-        )
+        return self.env["api.connect.config"]._notify(_("Horarios solicitados; verifique ejecución."))
 
     def action_delete_schedule(self):
         client = self.env["api.connect.config"].get_client()
         for schedule in self:
             terminal = schedule.terminal_id
-            if terminal.brand == "HK":
-                raise UserError(
-                    _("La API no expone borrado de horarios para Hikvision")
-                )
             terminal._call_api_logged(
                 _("Borrar horario %s") % schedule.schedule_number,
                 lambda c: c.zk_delete_access_time(
                     terminal.sn, schedule.schedule_number
                 ),
             )
-            schedule.unlink()
+            schedule.write({"synced_once": False})
         return self.env["api.connect.config"]._notify(_("Horarios borrados"), "warning")
 
 
@@ -182,6 +150,7 @@ class ApiConnectAccessHoliday(models.Model):
     terminal_id = fields.Many2one(
         "api.connect.terminal", string="Terminal", required=True, ondelete="cascade"
     )
+    company_id = fields.Many2one(related="terminal_id.company_id", store=True, index=True)
     holiday_number = fields.Integer(
         string="Número (ZK)",
         help="access_holiday_id de ZKTeco (1 en adelante)",
@@ -213,44 +182,23 @@ class ApiConnectAccessHoliday(models.Model):
         return res
 
     def action_set_holiday(self):
-        client = self.env["api.connect.config"].get_client()
+        from datetime import datetime
         for holiday in self:
             terminal = holiday.terminal_id
-            if not terminal.api_id:
-                raise UserError(
-                    _("Registre o sincronice la terminal %s primero") % terminal.sn
-                )
-            if terminal.brand == "HK":
-                payload = {
-                    "holiday_access_date": holiday.start_date,
-                    "holiday_type": holiday.holiday_type or 1,
-                    "holiday_loop": holiday.holiday_loop or 0,
-                }
-                method = "hk_set_holiday"
-                update = holiday.synced_once
-            else:
-                if not holiday.holiday_number or not holiday.name:
-                    raise UserError(
-                        _("ZKTeco requiere número de feriado y nombre: %s") % holiday.start_date
-                    )
-                payload = {
-                    "access_holiday_id": holiday.holiday_number,
-                    "name": holiday.name,
-                    "start_date": holiday.start_date,
-                }
+            if not holiday.year:
+                raise UserError(_("Indique el año del feriado según el contrato V2."))
+            try:
+                date = datetime.strptime("%s-%s" % (holiday.year, holiday.start_date), "%Y-%m-%d")
+                payload = {"date": date.strftime("%Y%m%d"), "holiday_type": holiday.holiday_type or 1,
+                           "loop": holiday.holiday_loop or 1}
                 if holiday.end_date:
-                    payload["end_date"] = holiday.end_date
-                if holiday.year:
-                    payload["year"] = holiday.year
-                if holiday.holiday_type:
-                    payload["holiday_type"] = holiday.holiday_type
-                if holiday.access_time_id:
-                    payload["access_time_id"] = holiday.access_time_id
-                method = "zk_set_holiday"
-                update = False
-            terminal._call_api_logged(
-                _("Feriado %s") % (holiday.name or holiday.start_date),
-                lambda c: getattr(c, method)(terminal.sn, payload, update=update),
-            )
-            holiday.write({"synced_once": True})
-        return self.env["api.connect.config"]._notify(_("Feriados enviados al dispositivo"))
+                    payload["end_date"] = datetime.strptime("%s-%s" % (holiday.year, holiday.end_date),
+                                                            "%Y-%m-%d").strftime("%Y%m%d")
+            except ValueError:
+                raise UserError(_("Fecha de feriado inválida.")) from None
+            if holiday.name:
+                payload["name"] = holiday.name
+            terminal._call_api_logged(_("Feriado"),
+                lambda c: c.set_holiday(terminal.sn, payload, holiday.synced_once))
+            holiday.synced_once = True
+        return self.env["api.connect.config"]._notify(_("Feriados solicitados; verifique ejecución."))

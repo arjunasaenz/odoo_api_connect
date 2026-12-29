@@ -1,0 +1,47 @@
+name: Odoo 18 V2 CI
+on:
+  push:
+    branches: ['feature/api-connect-v2', 'odoo']
+  pull_request:
+    branches: ['odoo']
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m compileall -q api_connect
+      - run: python -m unittest discover -s tests -v
+      - run: python -c "import pathlib, xml.etree.ElementTree as E; [E.parse(p) for p in pathlib.Path('api_connect').rglob('*.xml')]"
+  odoo18:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Start isolated PostgreSQL
+        run: |
+          docker network create odoo-ci
+          docker run -d --name odoo-db --network odoo-ci -e POSTGRES_USER=odoo -e POSTGRES_PASSWORD=odoo -e POSTGRES_DB=postgres postgres:16-alpine
+          for i in $(seq 1 30); do
+            if docker exec odoo-db pg_isready -U odoo; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Install module and execute Odoo tests
+        run: |
+          docker run --rm --network odoo-ci -v "$PWD/api_connect:/mnt/extra-addons/api_connect:ro" odoo:18.0 odoo             --db_host=odoo-db --db_user=odoo --db_password=odoo             --database=odoo_test --init=api_connect --test-enable --test-tags=/api_connect --stop-after-init --without-demo=all
+      - name: Install V1 baseline
+        run: |
+          git worktree add --detach /tmp/odoo-v1 e9a382761f0ce9a63163efc38ba3e238ed25dcef
+          docker run --rm --network odoo-ci -v /tmp/odoo-v1/api_connect:/mnt/extra-addons/api_connect:ro odoo:18.0 odoo \
+            --db_host=odoo-db --db_user=odoo --db_password=odoo \
+            --database=odoo_upgrade --init=api_connect --stop-after-init --without-demo=all
+      - name: Upgrade V1 to V2
+        run: |
+          docker run --rm --network odoo-ci -v "$PWD/api_connect:/mnt/extra-addons/api_connect:ro" odoo:18.0 odoo             --db_host=odoo-db --db_user=odoo --db_password=odoo             --database=odoo_upgrade --update=api_connect --stop-after-init --without-demo=all
