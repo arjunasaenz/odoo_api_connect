@@ -12,6 +12,10 @@ class ApiConnectWebhookRetry(models.Model):
     _description = "API Connect - Webhook fallido (cola de reintentos)"
     _order = "event_time desc, id desc"
 
+    company_id = fields.Many2one("res.company", required=True, default=lambda self: self.env.company,
+                                 index=True, ondelete="restrict")
+    event_uuid = fields.Char(readonly=True)
+    delivery_status = fields.Char(readonly=True)
     uuid = fields.Char(string="ID del reintento", readonly=True, index=True)
     estado = fields.Selection(
         [
@@ -46,64 +50,26 @@ class ApiConnectWebhookRetry(models.Model):
 
     @api.model
     def action_sync_retries(self):
-        client = self.env["api.connect.config"].get_client()
-        resp = client.request("GET", "/api/webhook-retries/")
-        data = client.check(resp, (200,), "consultar webhooks fallidos")
-        rows = data.get("rows") or []
+        cfg = self.env["api.connect.config"].get_singleton()
+        if not cfg.webhook_id:
+            raise UserError(_("Registre el webhook V2 primero."))
+        rows = cfg._client().deliveries(cfg.webhook_id)
         for row in rows:
-            existing = self.search([("uuid", "=", row.get("uuid"))], limit=1)
-            vals = {
-                "estado": "vivo" if row.get("estado") == "vivo" else "muerto",
-                "sn": row.get("sn") or "",
-                "terminal_name": row.get("terminal_name") or "",
-                "pin": str(row.get("pin") or ""),
-                "table": row.get("table") or "",
-                "event_time": row.get("event_time") or "",
-                "attempt": int(row.get("attempt") or 0),
-                "last_status_code": int(row.get("last_status_code") or 0),
-                "last_error": str(row.get("last_error") or "")[:2000],
-                "created_at": row.get("created_at") or "",
-                "next_retry_at": row.get("next_retry_at") or "",
-                "expires_at": row.get("expires_at") or "",
-                "payload": json.dumps(row.get("payload") or {}, ensure_ascii=False, default=str)[:8000],
-            }
+            status = row.get("status")
+            existing = self.search([("company_id", "=", cfg.company_id.id),
+                                    ("uuid", "=", row["id"])], limit=1)
+            if not existing and status == "DELIVERED":
+                continue
+            vals = {"company_id": cfg.company_id.id, "uuid": row["id"], "event_uuid": row["event_id"],
+                    "delivery_status": status, "estado": "muerto" if status == "FAILED" else
+                    "reprocesado" if status == "DELIVERED" else "vivo", "attempt": row["attempts"],
+                    "last_status_code": row.get("last_status_code") or 0,
+                    "next_retry_at": row.get("next_retry_at") or False}
             if existing:
-                if existing.estado != "reprocesado":
-                    existing.write(vals)
+                existing.write(vals)
             else:
                 self.create(vals)
-        return self.env["api.connect.config"]._notify(
-            _("Webhooks fallidos sincronizados: %s pendientes · %s en dead-letter")
-            % (data.get("pending_count"), data.get("dead_count"))
-        )
+        return cfg._notify(_("Entregas V2 consultadas: %s") % len(rows))
 
     def action_reprocess(self):
-        client_ready = True
-        try:
-            self.env["api.connect.config"].get_client()
-        except UserError:
-            client_ready = False
-        processed = 0
-        failed = 0
-        for retry in self:
-            try:
-                payload = json.loads(retry.payload or "{}")
-            except ValueError:
-                payload = None
-            if not payload:
-                failed += 1
-                continue
-            result = self.env["api.connect.event"].sudo().process_webhook(payload)
-            if result.get("status") == 200:
-                retry.write({"estado": "reprocesado"})
-                processed += 1
-            else:
-                retry.write({
-                    "last_error": "Reproceso falló: %s" % result,
-                })
-                failed += 1
-        if not client_ready:
-            raise UserError(_("Configure API Connect antes de reprocesar"))
-        return self.env["api.connect.config"]._notify(
-            _("Reprocesados: %s · Fallidos: %s") % (processed, failed)
-        )
+        raise UserError(_("Use Recuperar eventos desde Configuración. V2 no publica un reintento manual."))

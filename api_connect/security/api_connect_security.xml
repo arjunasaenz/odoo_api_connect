@@ -18,4 +18,49 @@
         <field name="implied_ids" eval="[(4, ref('group_apiconnect_user'))]"/>
         <field name="users" eval="[(4, ref('base.user_admin'))]"/>
     </record>
+    <record id="rule_api_connect_config_company" model="ir.rule">
+        <field name="name">API Connect: empresa (config)</field>
+        <field name="model_id" ref="model_api_connect_config"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_api_connect_terminal_group_company" model="ir.rule">
+        <field name="name">API Connect: empresa (terminal_group)</field>
+        <field name="model_id" ref="model_api_connect_terminal_group"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_api_connect_terminal_company" model="ir.rule">
+        <field name="name">API Connect: empresa (terminal)</field>
+        <field name="model_id" ref="model_api_connect_terminal"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_api_connect_terminal_door_company" model="ir.rule">
+        <field name="name">API Connect: empresa (terminal_door)</field>
+        <field name="model_id" ref="model_api_connect_terminal_door"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_api_connect_command_log_company" model="ir.rule">
+        <field name="name">API Connect: empresa (command_log)</field>
+        <field name="model_id" ref="model_api_connect_command_log"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_api_connect_event_company" model="ir.rule">
+        <field name="name">API Connect: empresa (event)</field>
+        <field name="model_id" ref="model_api_connect_event"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_api_connect_access_schedule_company" model="ir.rule">
+        <field name="name">API Connect: empresa (access_schedule)</field>
+        <field name="model_id" ref="model_api_connect_access_schedule"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_api_connect_access_holiday_company" model="ir.rule">
+        <field name="name">API Connect: empresa (access_holiday)</field>
+        <field name="model_id" ref="model_api_connect_access_holiday"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_api_connect_webhook_retry_company" model="ir.rule">
+        <field name="name">API Connect: empresa (webhook_retry)</field>
+        <field name="model_id" ref="model_api_connect_webhook_retry"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
 </odoo>
