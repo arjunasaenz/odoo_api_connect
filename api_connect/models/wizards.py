@@ -296,31 +296,40 @@ class ApiConnectSelfieWizard(models.TransientModel):
 
 class ApiConnectEmployeeAccessGroupWizard(models.TransientModel):
     _name = "api.connect.employee.accessgroup.wizard"
-    _description = "API Connect - Grupo de acceso del empleado"
+    _description = "API Connect - Autorización de acceso del empleado"
 
     employee_ids = fields.Many2many("hr.employee", string="Empleados", required=True)
-    access_group_number = fields.Integer(string="Grupo de acceso", default=1, required=True)
+    terminal_id = fields.Many2one("api.connect.terminal", string="Terminal", required=True)
+    schedule_id = fields.Integer(string="Horario de acceso", default=1, required=True)
+    door_ids = fields.Many2many("api.connect.terminal.door", string="Puertas", required=True)
 
     def action_apply(self):
         self.ensure_one()
-        client = self.env["api.connect.config"].get_client()
-        failures = []
-        for employee in self.employee_ids:
-            if not employee.apiconnect_pin:
-                failures.append("%s: sin PIN API Connect" % employee.name)
-                continue
-            for terminal in employee.apiconnect_terminal_ids:
-                try:
-                    client.set_customer_access_group(
-                        terminal.sn,
-                        employee.apiconnect_pin,
-                        self.access_group_number,
-                    )
-                except UserError as exc:
-                    failures.append("%s → %s: %s" % (employee.name, terminal.sn, exc))
-        if failures:
-            raise UserError(_("Grupos con errores:\n%s") % "\n".join(failures))
-        return {"type": "ir.actions.act_window_close"}
+        employees = self.employee_ids
+        employees._apiconnect_ensure_pin()
+        terminal = self.terminal_id
+        terminal.check_access("read")
+        doors = sorted(self.door_ids.mapped("door_number"))
+        if (not 1 <= len(doors) <= 4 or self.schedule_id < 1 or
+                any(d.terminal_id != terminal for d in self.door_ids) or
+                any(terminal not in e.apiconnect_terminal_ids or
+                    e.company_id != terminal.company_id for e in employees)):
+            raise UserError(_("Seleccione puertas válidas y empleados asignados a la misma terminal."))
+        client = employees._apiconnect_client()
+        if len(employees) == 1:
+            result = client.authorize_access(terminal.sn, employees.apiconnect_pin,
+                                             self.schedule_id, doors)
+            terminal._log_command(_("Autorizar acceso"), client, "ok", result)
+        else:
+            if len(employees) > 3000:
+                raise UserError(_("Seleccione un máximo de 3000 empleados."))
+            result = client.bulk_authorize_access(terminal.sn, [
+                {"pin": e.apiconnect_pin, "schedule_id": self.schedule_id, "door_ids": doors}
+                for e in employees
+            ])
+            terminal._log_command(_("Autorizar acceso masivo"), client, "ok", result)
+        return self.env["api.connect.config"]._notify(
+            _("Solicitud enviada; consulte el seguimiento del comando para verificar su estado."))
 
 
 class ApiConnectAccessGroupWizard(models.TransientModel):

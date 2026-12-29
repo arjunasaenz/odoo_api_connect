@@ -194,10 +194,12 @@
             <form>
                 <group>
                     <field name="employee_ids" widget="many2many_tags"/>
-                    <field name="access_group_number"/>
+                    <field name="terminal_id"/>
+                    <field name="schedule_id"/>
+                    <field name="door_ids" widget="many2many_tags" domain="[('terminal_id', '=', terminal_id)]"/>
                 </group>
                 <footer>
-                    <button name="action_apply" type="object" string="Aplicar grupo de acceso" class="btn-primary"/>
+                    <button name="action_apply" type="object" string="Autorizar acceso" class="btn-primary"/>
                     <button string="Cancelar" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>
@@ -205,7 +207,7 @@
     </record>
 
     <record id="action_api_connect_employee_accessgroup_wizard" model="ir.actions.act_window">
-        <field name="name">Grupo de acceso del empleado</field>
+        <field name="name">Autorizar acceso del empleado</field>
         <field name="res_model">api.connect.employee.accessgroup.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>

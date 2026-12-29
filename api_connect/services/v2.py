@@ -166,7 +166,7 @@ class V2Client:
         data = self.terminal(api_id, "/information")
         caps = self.terminal(api_id, "/capabilities")
         return {"DeviceType": data.get("device_type"), "~DeviceName": data.get("reported_model"),
-                "LockCount": caps.get("lock_count"), "capabilities": caps.get("capabilities", [])}
+                "LockCount": caps.get("lock_count"), "capabilities": caps.get("normalized_capabilities") or caps.get("capabilities", [])}
 
     def last_sync(self, sn):
         return self.terminal_status(self.terminal_id(sn)).get("last_communication_at")
@@ -233,7 +233,7 @@ class V2Client:
                            headers={"Idempotency-Key": key or str(uuid4())})
 
     def open_door(self, sn, doors, seconds=5):
-        return self.device(sn, "/doors/open", body={"door_ids": doors, "open_seconds": seconds or 5})
+        return self.device(sn, "/doors/open", body={"door_ids": doors, "open_seconds": seconds})
 
     hk_open_door = open_door
 
@@ -253,6 +253,17 @@ class V2Client:
 
     def command(self, command_id):
         return self._request("GET", "/commands/" + uuid_segment(command_id))
+
+    def authorize_access(self, sn, pin, schedule_id, door_ids):
+        return self.device(sn, "/device-users/" + segment(pin) + "/access",
+                           body={"schedule_id": schedule_id, "door_ids": door_ids, "reader_id": 0})
+
+    def bulk_authorize_access(self, sn, authorizations, key=None):
+        return self.device(sn, "/device-users/access/bulk", body={"authorizations": authorizations},
+                           headers={"Idempotency-Key": key or str(uuid4())})
+
+    def bulk_items(self, bulk_id):
+        return list(self.pages("/bulk-operations/" + uuid_segment(bulk_id) + "/items"))
 
     def bulk_operation(self, bulk_id):
         return self._request("GET", "/bulk-operations/" + uuid_segment(bulk_id))

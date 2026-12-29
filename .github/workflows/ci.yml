@@ -35,13 +35,13 @@ jobs:
           exit 1
       - name: Install module and execute Odoo tests
         run: |
-          docker run --rm --network odoo-ci -v "$PWD/api_connect:/mnt/extra-addons/api_connect:ro" odoo:18.0 odoo             --db_host=odoo-db --db_user=odoo --db_password=odoo             --database=odoo_test --init=api_connect --test-enable --test-tags=/api_connect --stop-after-init --without-demo=all
+          docker run --rm --network odoo-ci -e HOST=odoo-db -e USER=odoo -e PASSWORD=odoo -v "$PWD/api_connect:/mnt/extra-addons/api_connect:ro" odoo:18.0 odoo             --db_host=odoo-db --db_user=odoo --db_password=odoo             --database=odoo_test --init=api_connect --test-enable --test-tags=/api_connect --stop-after-init --without-demo=all
       - name: Install V1 baseline
         run: |
           git worktree add --detach /tmp/odoo-v1 e9a382761f0ce9a63163efc38ba3e238ed25dcef
-          docker run --rm --network odoo-ci -v /tmp/odoo-v1/api_connect:/mnt/extra-addons/api_connect:ro odoo:18.0 odoo \
+          docker run --rm --network odoo-ci -e HOST=odoo-db -e USER=odoo -e PASSWORD=odoo -v /tmp/odoo-v1/api_connect:/mnt/extra-addons/api_connect:ro odoo:18.0 odoo \
             --db_host=odoo-db --db_user=odoo --db_password=odoo \
             --database=odoo_upgrade --init=api_connect --stop-after-init --without-demo=all
       - name: Upgrade V1 to V2
         run: |
-          docker run --rm --network odoo-ci -v "$PWD/api_connect:/mnt/extra-addons/api_connect:ro" odoo:18.0 odoo             --db_host=odoo-db --db_user=odoo --db_password=odoo             --database=odoo_upgrade --update=api_connect --stop-after-init --without-demo=all
+          docker run --rm --network odoo-ci -e HOST=odoo-db -e USER=odoo -e PASSWORD=odoo -v "$PWD/api_connect:/mnt/extra-addons/api_connect:ro" odoo:18.0 odoo             --db_host=odoo-db --db_user=odoo --db_password=odoo             --database=odoo_upgrade --update=api_connect --stop-after-init --without-demo=all

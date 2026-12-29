@@ -213,7 +213,7 @@ class ApiConnectConfig(models.Model):
         rows.sort(key=lambda row: row.get("occurred_at", ""))
         Event = self.env["api.connect.event"].with_company(self.company_id).sudo()
         for row in rows:
-            result = Event._process_v2({**row, "tenant_id": self.tenant_uuid}, self)
+            result = Event._process_v2({"tenant_id": self.tenant_uuid, **row}, self)
             if result.get("status") != 200:
                 raise UserError(_("No se completó la recuperación. No se avanzó el punto de control."))
         self.recovery_checkpoint = end.replace(tzinfo=None)

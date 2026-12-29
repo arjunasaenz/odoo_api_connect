@@ -124,6 +124,21 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(op.calls[0].method, "PUT")
         self.assertEqual(json.loads(op.calls[1].data), {"door_ids": [2], "open_seconds": 5})
 
+    def test_authorization_contract_is_non_destructive(self):
+        client, op = self.client((202, {}), (202, {}))
+        client.authorize_access("SN", "0001", 3, [2])
+        client.bulk_authorize_access("SN", [{"pin": "0001", "schedule_id": 3, "door_ids": [2]}], key="stable")
+        self.assertTrue(op.calls[0].full_url.endswith("/device-users/0001/access"))
+        self.assertEqual(json.loads(op.calls[0].data), {"schedule_id": 3, "door_ids": [2], "reader_id": 0})
+        self.assertTrue(op.calls[1].full_url.endswith("/device-users/access/bulk"))
+        self.assertEqual(op.calls[1].get_header("Idempotency-key"), "stable")
+        self.assertNotIn("strategy", json.loads(op.calls[1].data)["authorizations"][0])
+
+    def test_bulk_tracking_pagination(self):
+        client, op = self.client((200, {"items": [{"item_index": 0}], "total": 1, "limit": 100, "offset": 0}))
+        self.assertEqual(client.bulk_items(EVENT), [{"item_index": 0}])
+        self.assertIn("/bulk-operations/" + EVENT + "/items?", op.calls[0].full_url)
+
     def test_closed_legacy_operation(self):
         client, op = self.client()
         with self.assertRaises(v2.ApiError):

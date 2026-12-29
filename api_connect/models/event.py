@@ -155,6 +155,7 @@ class ApiConnectEvent(models.Model):
 
     def action_reprocess(self):
         self.env["api.connect.config"]._require_manager()
+        self.check_access("read")
         processed = 0
         for event in self.sorted(key=lambda e: e.timestamp_local or e.received_at):
             if (not event.remote_terminal_id or event.state not in
@@ -163,6 +164,9 @@ class ApiConnectEvent(models.Model):
             cfg = self.env["api.connect.config"].with_company(event.company_id).get_singleton()
             self.env.cr.execute("SELECT pg_advisory_xact_lock(%s)",
                                 [crc32(("%s:%s" % (event.company_id.id, event.pin)).encode())])
+            event.invalidate_recordset(["state"])
+            if event.state not in ("no_terminal", "no_employee", "error", "unmatched", "ignored"):
+                continue
             with self.env.cr.savepoint():
                 event.sudo()._apply_v2(cfg)
             processed += event.state == "processed"

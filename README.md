@@ -58,8 +58,11 @@ No se invocan rutas privadas o antiguas. Quedan desactivados explícitamente:
 Wiegand, mensajes/publicidad, comandos directos sin contrato público, restauración
 genérica de fábrica, reset de acceso antiguo, invitación selfie, biodata genérica,
 renovación independiente, definición/grupo legado de acceso y salud interna Redis.
-La gestión avanzada de autorizaciones requiere un formulario basado en
-horario y puertas V2; no se traducen números de grupo V1 automáticamente.
+La autorización individual y masiva usa el formulario de empleados basado en
+horario y puertas V2, sin recrear usuarios; no se traducen números de grupo V1
+automáticamente. El registro de usuario por sí solo no concede puertas explícitas;
+los controladores que requieren puertas al registrar necesitan una operación de
+alta compatible antes de conceder acceso.
 No hay reintento manual de entrega expuesto en el contrato público revisado:
 usar recuperación por eventos, sin fabricar payloads.
 

@@ -31,8 +31,15 @@ class ApiConnectCommandLog(models.Model):
             client = self.env["api.connect.config"].with_company(log.company_id).get_client()
             if log.bulk_uuid:
                 data = client.bulk_operation(log.bulk_uuid)
-                log.write({"remote_status": data.get("status"),
-                           "api_response": json.dumps({"bulk_id": log.bulk_uuid, "status": data.get("status")})})
+                counters = ("total_items", "dispatched_items", "rejected_items", "failed_items",
+                            "partial_items", "uncertain_items")
+                summary = {key: data.get(key) for key in counters}
+                summary.update(bulk_id=log.bulk_uuid, status=data.get("status"))
+                summary["items"] = [
+                    {key: item.get(key) for key in ("item_index", "status", "error_code", "command_ids")}
+                    for item in client.bulk_items(log.bulk_uuid)
+                ]
+                log.write({"remote_status": data.get("status"), "api_response": json.dumps(summary)})
             else:
                 states = [{"id": identifier, "status": client.command(identifier).get("status")}
                           for identifier in json.loads(log.command_ids_json or "[]")]

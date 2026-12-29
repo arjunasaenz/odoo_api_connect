@@ -1,7 +1,7 @@
 """Strict verification/normalization of the public V2 event envelope."""
 import hashlib
 import hmac
-import json
+import re
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -36,9 +36,9 @@ def normalize(payload, tenant_id):
         if not isinstance(kind, str):
             raise ValueError
         pin = payload.get("pin")
-        if kind == "ATTENDANCE" and (not isinstance(pin, str) or not pin):
+        if kind == "ATTENDANCE" and (not isinstance(pin, str) or not re.fullmatch(r"[0-9]{1,8}", pin)):
             raise ValueError
         return {"event_id": event_id, "terminal_id": terminal_id, "pin": pin,
                 "event_type": kind, "occurred_at": ts.astimezone(timezone.utc).replace(tzinfo=None)}
-    except (AttributeError, KeyError, ValueError, TypeError):
+    except (AttributeError, KeyError, ValueError, TypeError, OverflowError):
         raise InvalidEvent("Evento V2 inválido o tenant incorrecto.") from None

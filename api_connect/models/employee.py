@@ -2,6 +2,7 @@ import logging
 import hashlib
 import hmac
 import time
+import re
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
@@ -69,10 +70,10 @@ class HrEmployee(models.Model):
         return self.env["api.connect.config"].with_company(companies).get_client()
 
     def _apiconnect_ensure_pin(self):
-        missing = self.filtered(lambda e: not e.apiconnect_pin)
+        missing = self.filtered(lambda e: not re.fullmatch(r"[0-9]{1,8}", e.apiconnect_pin or ""))
         if missing:
             raise UserError(
-                _("Asigna un PIN de API Connect a: %s")
+                _("Asigna un PIN numérico de 1 a 8 dígitos a: %s")
                 % ", ".join(missing.mapped("name"))
             )
 
@@ -82,7 +83,6 @@ class HrEmployee(models.Model):
             "pin": self.apiconnect_pin,
             "full_name": self.name,
             "privilege": 0,
-            "access_group_number": 1,
         }
         if self.barcode:
             payload["card_number"] = self.barcode
@@ -262,7 +262,7 @@ class HrEmployee(models.Model):
         }
 
     def action_set_access_group(self):
-        self.ensure_one()
+        self.env["api.connect.config"]._require_manager()
         self._apiconnect_ensure_pin()
         return {
             "type": "ir.actions.act_window",
@@ -293,6 +293,7 @@ class HrEmployee(models.Model):
                 _("Los empleados seleccionados no tienen terminales asignadas")
             )
         summaries = []
+        failed = False
         for terminal, customers in by_terminal.items():
             for i in range(0, len(customers), BULK_CHUNK):
                 chunk = customers[i:i + BULK_CHUNK]
@@ -301,9 +302,10 @@ class HrEmployee(models.Model):
                     terminal._log_command(_("Alta masiva"), client, "ok", result)
                     summaries.append("%s: %s" % (terminal.sn, result.get("bulk_id", "")))
                 except UserError as exc:
+                    failed = True
                     summaries.append("%s: %s" % (terminal.sn, exc))
         return self.env["api.connect.config"]._notify(
-            _("Alta masiva: %s") % " | ".join(summaries)
+            _("Alta masiva: %s") % " | ".join(summaries), "warning" if failed else "success"
         )
 
     def action_bulk_remove(self):
@@ -314,6 +316,7 @@ class HrEmployee(models.Model):
             for terminal in employee.apiconnect_terminal_ids:
                 by_terminal.setdefault(terminal, []).append(employee.apiconnect_pin)
         summaries = []
+        failed = False
         for terminal, pins in by_terminal.items():
             try:
                 for pin in pins:
@@ -321,7 +324,8 @@ class HrEmployee(models.Model):
                     terminal._log_command(_("Baja de empleado"), client, "ok", result)
                 summaries.append("%s: solicitudes enviadas" % terminal.sn)
             except UserError as exc:
+                failed = True
                 summaries.append("%s: %s" % (terminal.sn, exc))
         return self.env["api.connect.config"]._notify(
-            _("Baja masiva: %s") % " | ".join(summaries)
+            _("Baja masiva: %s") % " | ".join(summaries), "warning" if failed else "success"
         )

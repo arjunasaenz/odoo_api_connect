@@ -20,6 +20,7 @@
                     <button name="action_delete_biophoto" type="object" string="Borrar rostro" icon="fa-user-times" class="btn-secondary"/>
                     <button name="action_register_photo" type="object" string="Subir foto a pantalla" icon="fa-picture-o" class="btn-secondary"/>
                     <button name="action_register_fingerprint" type="object" string="Registrar huella" icon="fa-fingerprint" class="btn-secondary"/>
+                    <button name="action_set_access_group" type="object" string="Autorizar acceso" class="btn-secondary"/>
                     <button name="action_remove_from_terminals" type="object" string="Eliminar de terminales" icon="fa-trash" class="btn-secondary text-danger"/>
                 </div>
             </xpath>
